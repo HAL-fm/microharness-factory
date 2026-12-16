@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "note": "Every external binary a capability may invoke. provided_by=image means integrity is covered by the attested image digest; anything else must carry a sha256 of the exact artifact and stay enabled.",
+  "bundles": {
+    "os-coreutils": {
+      "provided_by": "image",
+      "image_digest": "sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a",
+      "path": "getent",
+      "sha256": null,
+      "enabled": true,
+      "provenance": "ghcr.io/hal-fm/python-agent (Debian 12 userland)",
+      "license": "GPL-2.0-or-later",
+      "reason": "coverage is the image digest; no per-binary pin is meaningful across distro userlands"
+    },
+    "aws-cli": {
+      "provided_by": "download",
+      "path": "aws",
+      "sha256": null,
+      "enabled": false,
+      "provenance": "https://github.com/aws/aws-cli/releases",
+      "license": "Apache-2.0",
+      "reason": "not pinned: fetch the release artifact, hash it, record sha256 + url, then enable"
+    },
+    "gcloud-cli": {
+      "provided_by": "download",
+      "path": "gcloud",
+      "sha256": null,
+      "enabled": false,
+      "provenance": "https://cloud.google.com/sdk/docs/downloads-versioned-archives",
+      "license": "Apache-2.0",
+      "reason": "not pinned: fetch the versioned archive, hash it, record sha256 + url, then enable"
+    }
+  }
+}
