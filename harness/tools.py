@@ -20,24 +20,37 @@ def _short(name):
     return name.replace(".", "_")
 
 
-def build(adapter, policy="read_only"):
+DEFAULT_SURFACE = {"shell": True, "read_file": True, "write_file": True}
+
+
+def surface(allow):
+    """Which non-capability tools this agent was built with. Missing keys mean allowed."""
+    merged = dict(DEFAULT_SURFACE)
+    merged.update({k: bool(v) for k, v in (allow or {}).items() if k in DEFAULT_SURFACE})
+    return merged
+
+
+def build(adapter, policy="read_only", allow=None):
     tools = [{"name": _short(c["name"]), "description": c["description"],
               "parameters": c.get("parameters") or {"type": "object", "properties": {}}}
              for c in adapter.capabilities()]
-    tools.append({"name": "shell",
-                  "description": "Run a shell command in this container. Read-only policy "
-                                 "blocks mutating commands.",
-                  "parameters": {"type": "object",
-                                 "properties": {"cmd": {"type": "string"},
-                                                "timeout_s": {"type": "integer"}},
-                                 "required": ["cmd"]}})
-    tools.append({"name": "read_file",
-                  "description": "Read a text file.",
-                  "parameters": {"type": "object",
-                                 "properties": {"path": {"type": "string"},
-                                                "max_bytes": {"type": "integer"}},
-                                 "required": ["path"]}})
-    if policy != "read_only":
+    allowed = surface(allow)
+    if allowed["shell"]:
+        tools.append({"name": "shell",
+                      "description": "Run a shell command in this container. Read-only policy "
+                                     "blocks mutating commands.",
+                      "parameters": {"type": "object",
+                                     "properties": {"cmd": {"type": "string"},
+                                                    "timeout_s": {"type": "integer"}},
+                                     "required": ["cmd"]}})
+    if allowed["read_file"]:
+        tools.append({"name": "read_file",
+                      "description": "Read a text file.",
+                      "parameters": {"type": "object",
+                                     "properties": {"path": {"type": "string"},
+                                                    "max_bytes": {"type": "integer"}},
+                                     "required": ["path"]}})
+    if policy != "read_only" and allowed["write_file"]:
         tools.append({"name": "write_file",
                       "description": "Write a text file (mutate policy only).",
                       "parameters": {"type": "object",
@@ -47,10 +60,17 @@ def build(adapter, policy="read_only"):
     return tools
 
 
-def execute(name, args, adapter, policy="read_only"):
+def execute(name, args, adapter, policy="read_only", allow=None):
     args = args or {}
+    allowed = surface(allow)
 
     if name == "shell":
+        # The surface is a boundary, not a hint: an agent built without shell must refuse a
+        # shell call even if the model invents one. The tool being absent from the list is not
+        # enough on its own -- a prompt can still produce the call.
+        if not allowed["shell"]:
+            return ("refused: this agent was built capabilities-only; it has no shell. Report "
+                    "what you would run instead, or name the capability that would answer this.")
         command = str(args.get("cmd") or "").strip()
         if not command:
             return "error: empty command"
@@ -65,6 +85,8 @@ def execute(name, args, adapter, policy="read_only"):
         return ("exit %s\n%s" % (code, body[:MAX_OUTPUT] or "(no output)"))
 
     if name == "read_file":
+        if not allowed["read_file"]:
+            return "refused: this agent was built capabilities-only; it has no file reads"
         path = str(args.get("path") or "")
         limit = max(1, min(int(args.get("max_bytes") or 20000), 200000))
         try:
@@ -76,6 +98,8 @@ def execute(name, args, adapter, policy="read_only"):
     if name == "write_file":
         if policy == "read_only":
             return "refused: this agent runs read-only"
+        if not allowed["write_file"]:
+            return "refused: this agent was built without file writes"
         path = str(args.get("path") or "")
         if not path.startswith(("/tmp/", "/workspace/")):
             return "refused: writes are limited to /tmp and /workspace"
@@ -92,4 +116,4 @@ def execute(name, args, adapter, policy="read_only"):
                 return "error: adapter raised %s: %s" % (type(error).__name__, error)
 
     return "error: unknown tool %r; available: %s" % (
-        name, ", ".join(t["name"] for t in build(adapter, policy)))
+        name, ", ".join(t["name"] for t in build(adapter, policy, allow)))

@@ -89,7 +89,8 @@ def pack(agent_dir):
         bundles = json.load(handle)
     subset = {k: data[k] for k in
               ("name", "mode", "permutation", "policy", "llm_url", "model", "llm_style",
-               "budget", "requires", "wall_seconds", "system") if k in data}
+               "budget", "requires", "wall_seconds", "system", "tools", "capabilities_only")
+              if k in data}
     # repr-shaped (Python literals, not JSON): the bundle is source, and JSON's false/null
     # are not Python.
     header = ("AGENT = " + pprint.pformat(subset, width=96, sort_dicts=True) +

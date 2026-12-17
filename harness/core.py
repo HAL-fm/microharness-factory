@@ -34,6 +34,35 @@ def _limits(agent):
     return limits
 
 
+def _surface(agent):
+    """Non-capability tools this agent was built with.
+
+    `capabilities_only` is the production default for anything that touches a live system: the
+    agent gets its declared intents and nothing else, so it cannot cat a config holding an
+    appservice token. It is a build-time property of the agent, not a runtime policy, because a
+    policy that can be overridden at run time is not a boundary.
+    """
+    if os.environ.get("HARNESS_CAPABILITIES_ONLY") or agent.get("capabilities_only"):
+        return {"shell": False, "read_file": False, "write_file": False}
+    return agent.get("tools") or {}
+
+
+def _hand_off(record):
+    """A failed run is never dropped: if a queue path is configured, the record is appended to it.
+
+    The harness does not retry, renew or reschedule -- that decision belongs to the process that
+    invoked it. This is only the durable note that says "come back to me".
+    """
+    path = os.environ.get("HARNESS_HANDOFF")
+    if not path or record["status"] == "answered":
+        return
+    try:
+        with open(path, "a") as handle:
+            handle.write(json.dumps(record) + "\n")
+    except OSError:
+        pass
+
+
 def main(items):
     agent = _agent()
     budget = Budget(**_limits(agent))
@@ -46,6 +75,7 @@ def main(items):
                   style=os.environ.get("HARNESS_LLM_STYLE") or agent.get("llm_style") or None)
     adapter, note = select(agent.get("permutation"))
     policy = agent.get("policy") or os.environ.get("HARNESS_POLICY") or "read_only"
+    allow = _surface(agent)
 
     usable, reason = adapter.probe()
     banner = "[%s | permutation=%s (%s) | policy=%s | %s]" % (
@@ -60,7 +90,7 @@ def main(items):
     error = ""
     while budget.take_step():
         try:
-            message, usage = model.chat(messages, build(adapter, policy))
+            message, usage = model.chat(messages, build(adapter, policy, allow))
         except Exception as failure:
             error = "%s" % failure
             break
@@ -76,23 +106,34 @@ def main(items):
         for call in calls:
             if not budget.take_tool_call():
                 break
-            result = execute(call["name"], call["arguments"], adapter, policy)
+            result = execute(call["name"], call["arguments"], adapter, policy, allow)
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": result[:6000]})
         if budget.exhausted:
             break
 
     if error:
+        status, reason = "failed", error
         body = "the harness could not complete this task: %s" % error
     elif answer:
+        status, reason = "answered", ""
         body = answer
     elif budget.exhausted:
+        status, reason = "stopped", budget.exhausted
         limit = budget.exhausted
         used = {"steps": budget.steps, "tool_calls": budget.tool_calls,
                 "tokens": budget.tokens, "wall_seconds": budget.elapsed()}.get(limit)
         body = ("I stopped at the %s limit (%s of %s) before finishing: %d steps, %d tool calls."
                 % (limit, used, budget.limits.get(limit), budget.steps, budget.tool_calls))
     else:
+        status, reason = "empty", "the loop ended without an answer"
         body = "the loop ended without an answer"
 
-    return reply(body + "\n\n--- usage: " + json.dumps(budget.usage()) + " ---")
+    # The caller is a process with no inference in it, and it decides what happens next: renew
+    # the lease, enqueue for another run, or escalate to a human. It needs a verdict in a fixed
+    # shape rather than prose to parse, so the outcome is a machine-readable line of its own.
+    record = {"status": status, "reason": reason, "agent": agent.get("name", "microharness"),
+              "steps": budget.steps, "tool_calls": budget.tool_calls}
+    _hand_off(record)
+    return reply(body + "\n\n--- usage: " + json.dumps(budget.usage())
+                 + " ---\n--- outcome: " + json.dumps(record) + " ---")

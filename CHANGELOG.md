@@ -15,6 +15,13 @@
   a better transparency log than public Rekor for private infrastructure; and a cross-signature
   honestly means "two builds, agreed inputs" until digests can agree too.
 - `ghcr.io/hal-fm/agent-t0:0.2.1` published (own CPython, gate green), private and linked.
+- **Capabilities-only surface, and a verdict a process can act on.** `capabilities_only: true`
+  builds an agent with its declared intents and no shell, no file reads and no writes — a build-time
+  boundary, refused at call time as well as absent from the tool list (`tests/test_tool_surface.py`).
+  Every run now ends with `--- outcome: {...} ---` (`answered` / `stopped` / `failed` / `empty`), and
+  a non-answering run appends the same record to `HARNESS_HANDOFF` so a failure is never dropped.
+  The agent never renews or retries; renewal is the invoking process's decision. See
+  `docs/INVOCATION.md`.
 - **Receipts are signed and tamper-evident.** `factory/attest.py` signs a statement over the content
   manifest with `ssh-keygen -Y sign` (namespace `hal-fm-attest`, key 0600), writes
   `receipts/<stamp>-<name>.json` plus `.sig` and the public key, and verifies before it reports
