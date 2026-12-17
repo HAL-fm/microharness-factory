@@ -66,6 +66,13 @@ def definition(agent_dir):
             data["system"] = handle.read().strip()
     if not data.get("name"):
         raise SystemExit("%s: agent.json needs a name" % agent_dir)
+    # The python-agent runtime installs `requirements` with pip at registration, from the
+    # network, inside the container — measured: `six 1.17.0` on the vendor image. That is
+    # arbitrary code at registration and exactly the supply chain this repo exists to avoid.
+    # Our agents bundle nothing; a third-party import is a decision, not a field.
+    if data.get("requirements"):
+        raise SystemExit("%s: requirements are not allowed — vendor the code or pin a bundle "
+                         "binary instead of pip-installing at registration" % agent_dir)
     return data
 
 
