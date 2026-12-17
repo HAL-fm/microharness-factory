@@ -3,7 +3,7 @@
 import json
 
 from adapters.base import Adapter
-from bundles.verify import state as bundle_state
+from bundles.verify import bundle_state
 
 
 class GcpIam(Adapter):

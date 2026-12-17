@@ -7,7 +7,7 @@ bundles/manifest.json carries a sha256 for the exact aws binary we intend to run
 import json
 
 from adapters.base import Adapter
-from bundles.verify import state as bundle_state
+from bundles.verify import bundle_state
 
 
 class AwsIam(Adapter):

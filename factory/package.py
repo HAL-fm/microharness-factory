@@ -27,6 +27,7 @@ MODULES = [
     "adapters/registry.py",
     "harness/tools.py",
     "harness/core.py",
+    "harness/procedure.py",
 ]
 
 OURS = ("harness", "adapters", "bundles")
@@ -68,22 +69,39 @@ def definition(agent_dir):
     return data
 
 
+def literal(text):
+    """Embed a script so the artifact stays readable but can never break the bundle."""
+    if "'''" not in text and not text.endswith("\\"):
+        return "r'''\n" + text.rstrip("\n") + "\n'''"
+    return repr(text)
+
+
 def pack(agent_dir):
     data = definition(agent_dir)
     with open(os.path.join(ROOT, "bundles", "manifest.json")) as handle:
         bundles = json.load(handle)
     subset = {k: data[k] for k in
-              ("name", "permutation", "policy", "llm_url", "model", "llm_style", "budget",
-               "system") if k in data}
+              ("name", "mode", "permutation", "policy", "llm_url", "model", "llm_style",
+               "budget", "requires", "wall_seconds", "system") if k in data}
     # repr-shaped (Python literals, not JSON): the bundle is source, and JSON's false/null
     # are not Python.
     header = ("AGENT = " + pprint.pformat(subset, width=96, sort_dicts=True) +
               "\n\nBUNDLES = " + pprint.pformat(bundles, width=96, sort_dicts=True) + "\n")
     parts = [header]
+    if data.get("mode") == "procedure":
+        relative = data.get("script_path")
+        if not relative:
+            raise SystemExit("%s: procedure mode needs script_path" % agent_dir)
+        with open(os.path.join(ROOT, relative)) as handle:
+            script = handle.read()
+        parts.append("# ---- procedure: %s ----\nPROCEDURE = %s\n" % (relative, literal(script)))
+        entry = "run_procedure(input)"
+    else:
+        entry = "main(input)"
     for relative in MODULES:
         with open(os.path.join(ROOT, relative)) as handle:
             parts.append("# ---- %s ----\n%s" % (relative, sanitise(handle.read())))
-    source = "\n\n".join(parts) + "\n\nmain(input)\n"
+    source = "\n\n".join(parts) + "\n\n" + entry + "\n"
     compile(source, "<bundle:%s>" % data["name"], "exec")  # fail here, not in the container
     return data, source
 

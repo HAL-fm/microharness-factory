@@ -4,9 +4,18 @@ Microharnesses: agent behaviour expressed as one small, auditable script that ow
 procedural loop, with a clean adapter layer per provider. Distribution security comes from
 what the script is *made of*, not from trusting a vendor bundle.
 
-Status: v0 — the loop, the adapter interface, the bundle gate and the packager work; one
-adapter (Linux IAM) is enabled end to end. Everything else is declared and disabled until
-its binary is pinned.
+Status: v0 — the loop, the adapter interface, the bundle gate, the packager and deterministic
+procedures work; one adapter (Linux IAM) is enabled end to end.
+
+Two kinds of agent, two languages ([docs/PROCEDURES.md](docs/PROCEDURES.md)):
+
+| Kind | Model? | Language | Example |
+| --- | --- | --- | --- |
+| procedure | no | bash (`sh -eu`) | `agents/host-inventory` — exit code is the verdict, tokens 0 |
+| microharness | yes | Python, stdlib only | `agents/iam-service` — adapter capabilities, budgeted loop |
+
+The base image is the attestation unit and is currently too large to trust
+([docs/BASE-IMAGE.md](docs/BASE-IMAGE.md): 138 MB, 97 packages, runs as root, ships apt/dpkg/pip).
 
 ## Why this exists
 

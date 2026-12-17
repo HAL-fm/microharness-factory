@@ -40,7 +40,7 @@ def digest_of(binary_path):
     return hasher.hexdigest()
 
 
-def state(bundle_id, data=None):
+def bundle_state(bundle_id, data=None):
     """Return {"ok": bool, "reason": str, "path": str|None} for one bundle."""
     entry = ((data or manifest()).get("bundles") or {}).get(bundle_id)
     if not entry:
@@ -71,14 +71,14 @@ def state(bundle_id, data=None):
 
 def report(path=None):
     data = manifest(path)
-    return {bundle_id: state(bundle_id, data) for bundle_id in (data.get("bundles") or {})}
+    return {bundle_id: bundle_state(bundle_id, data) for bundle_id in (data.get("bundles") or {})}
 
 
 if __name__ == "__main__":
     failures = 0
     data = manifest()
     for bundle_id in sorted(data.get("bundles") or {}):
-        result = state(bundle_id, data)
+        result = bundle_state(bundle_id, data)
         entry = data["bundles"][bundle_id]
         if result["ok"]:
             print("ok   %-16s %s" % (bundle_id, result["reason"]))

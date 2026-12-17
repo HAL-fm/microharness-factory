@@ -2,7 +2,9 @@ import hashlib
 import ast
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +43,55 @@ class PackTest(unittest.TestCase):
     def test_manifest_is_baked_in(self):
         self.assertIn("BUNDLES = ", self.source)
         self.assertIn("os-coreutils", self.source)
+
+
+class ProcedurePackTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = os.path.join(ROOT, "agents", "host-inventory")
+        cls.data, cls.source = package.pack(cls.dir)
+
+    def test_entry_point_is_the_procedure_runner(self):
+        last = [line for line in self.source.splitlines() if line.strip()][-1]
+        self.assertEqual(last, "run_procedure(input)")
+
+    def test_script_is_embedded_verbatim(self):
+        with open(os.path.join(ROOT, "procedures", "host-inventory.sh")) as handle:
+            script = handle.read()
+        self.assertTrue("#!/bin/sh" in self.source, "shebang not embedded")
+        self.assertTrue("say privileged_groups" in self.source, "procedure body missing")
+        self.assertTrue(script.strip().splitlines()[-1] in self.source, "tail not embedded")
+        self.assertTrue("== end ==" in self.source, "procedure text not verbatim")
+
+    def test_procedure_survives_packing_and_runs(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as handle:
+            handle.write("input = []\n" + self.source)
+            path = handle.name
+        try:
+            done = subprocess.run([sys.executable, path], capture_output=True, text=True,
+                                  timeout=90)
+        finally:
+            os.unlink(path)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+        self.assertEqual(done.stdout.strip(), "")
+
+    def test_every_adapter_probes_inside_the_bundle(self):
+        """Regression: an `import x as y` alias is stripped at pack time, so probing an
+        adapter that uses one would NameError only in the container."""
+        body = self.source.rsplit("run_procedure(input)", 1)[0]
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as handle:
+            handle.write("input = []\n" + body +
+                         "\nimport json\n"
+                         "print(json.dumps([[r['permutation'], r['usable']] for r in inventory()]))\n")
+            path = handle.name
+        try:
+            done = subprocess.run([sys.executable, path], capture_output=True, text=True,
+                                  timeout=90)
+        finally:
+            os.unlink(path)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+        self.assertIn("linux", done.stdout)
+        self.assertNotIn("NameError", done.stderr)
 
     def test_hash_matches_the_artifact(self):
         self.assertEqual(hashlib.sha256(self.source.encode()).hexdigest(),
