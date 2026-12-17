@@ -31,11 +31,21 @@ class FakeAdapter:
 
 
 class ToolSurfaceTest(unittest.TestCase):
-    def test_default_surface_keeps_the_primitives(self):
+    def test_default_is_deny(self):
         names = [t["name"] for t in tools.build(FakeAdapter())]
-        self.assertIn("fake_ping", names)
+        self.assertEqual(names, ["fake_ping"], "a tool nobody opted into was offered")
+
+    def test_shell_needs_an_explicit_opt_in(self):
+        names = [t["name"] for t in tools.build(FakeAdapter(), "read_only", {"shell": True})]
         self.assertIn("shell", names)
-        self.assertIn("read_file", names)
+        self.assertNotIn("read_file", names)
+
+    def test_write_file_still_needs_mutate_policy_on_top_of_the_opt_in(self):
+        allow = {"write_file": True}
+        readonly = [t["name"] for t in tools.build(FakeAdapter(), "read_only", allow)]
+        mutate = [t["name"] for t in tools.build(FakeAdapter(), "mutate", allow)]
+        self.assertNotIn("write_file", readonly)
+        self.assertIn("write_file", mutate)
 
     def test_capabilities_only_leaves_just_the_intents(self):
         allow = {"shell": False, "read_file": False, "write_file": False}

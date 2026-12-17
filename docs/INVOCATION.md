@@ -58,12 +58,18 @@ hand that moves.
 
 ## The surface that makes this honest
 
-`capabilities_only: true` in `agent.json` gives the agent its declared intents and nothing else — no
-shell, no file reads, no writes. It is a **build-time** property, deliberately: a boundary that can
-be relaxed at run time by an environment variable is not a boundary, and is why production agents
-built this way can touch a live homeserver without being able to `cat` a config holding an
-appservice token.
+Tools are **denied by default**. An agent gets its declared intents and nothing else — no shell, no
+file reads, no writes — unless its `agent.json` opts in explicitly:
 
-Per-agent narrow overrides exist (`"tools": {"shell": false}`) for the cases where an intent needs a
-file read but not a shell. The default stays permissive so existing agents keep working; the
-*template* for new production agents is capabilities-only.
+```json
+{"tools": {"shell": true}}
+```
+
+`capabilities_only: true` remains as the loud way to say "intents and nothing else". Both are
+**build-time** properties, and the direction is one-way: the environment may tighten
+(`HARNESS_CAPABILITIES_ONLY=1`, `HARNESS_POLICY=read_only`) and may never widen. `mutate` requires
+the field in the build, so an operator who needs writes changes the definition and leaves a diff to
+review. A boundary an environment variable can relax is not a boundary — which is why a
+capabilities-only agent can touch a live homeserver without being able to `cat` a config holding an
+appservice token, and why a prompt that produces a shell call anyway gets refused rather than
+served.

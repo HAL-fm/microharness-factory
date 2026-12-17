@@ -35,16 +35,28 @@ def _limits(agent):
 
 
 def _surface(agent):
-    """Non-capability tools this agent was built with.
+    """Non-capability tools this agent was built with -- denied unless the build opted in.
 
-    `capabilities_only` is the production default for anything that touches a live system: the
-    agent gets its declared intents and nothing else, so it cannot cat a config holding an
-    appservice token. It is a build-time property of the agent, not a runtime policy, because a
-    policy that can be overridden at run time is not a boundary.
+    Deny is the default because the alternative, a permissive default, means an agent nobody
+    reviewed gets a shell on a live homeserver. `capabilities_only` stays as the explicit way to
+    say "nothing but intents", and the environment may only ever *tighten* this: a boundary an
+    environment variable can widen is not a boundary.
     """
     if os.environ.get("HARNESS_CAPABILITIES_ONLY") or agent.get("capabilities_only"):
         return {"shell": False, "read_file": False, "write_file": False}
     return agent.get("tools") or {}
+
+
+def _policy(agent):
+    """Mutate is a build-time decision, never a runtime one.
+
+    The environment may tighten to read_only (an operator wants a dry run) but never widen to
+    mutate: whoever needs writes changes the agent definition, which leaves a diff to review.
+    """
+    policy = agent.get("policy") or "read_only"
+    if os.environ.get("HARNESS_POLICY") == "read_only":
+        return "read_only"
+    return policy
 
 
 def _hand_off(record):
@@ -74,7 +86,7 @@ def main(items):
                   model=os.environ.get("HARNESS_MODEL") or agent.get("model") or None,
                   style=os.environ.get("HARNESS_LLM_STYLE") or agent.get("llm_style") or None)
     adapter, note = select(agent.get("permutation"))
-    policy = agent.get("policy") or os.environ.get("HARNESS_POLICY") or "read_only"
+    policy = _policy(agent)
     allow = _surface(agent)
 
     usable, reason = adapter.probe()

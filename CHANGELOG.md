@@ -15,9 +15,13 @@
   a better transparency log than public Rekor for private infrastructure; and a cross-signature
   honestly means "two builds, agreed inputs" until digests can agree too.
 - `ghcr.io/hal-fm/agent-t0:0.2.1` published (own CPython, gate green), private and linked.
-- **Capabilities-only surface, and a verdict a process can act on.** `capabilities_only: true`
-  builds an agent with its declared intents and no shell, no file reads and no writes — a build-time
-  boundary, refused at call time as well as absent from the tool list (`tests/test_tool_surface.py`).
+- **Tools are denied by default.** An agent gets its declared intents and nothing else: shell, file
+  reads and writes must each be opted into in `agent.json` (`"tools": {"shell": true}`), because a
+  tool nobody asked for is a capability nobody reviewed. `capabilities_only: true` stays as the loud
+  form. The environment may only *tighten*: `HARNESS_CAPABILITIES_ONLY=1` and `HARNESS_POLICY=read_only`
+  are honoured, while widening the policy to `mutate` or the surface to include a shell is impossible
+  from the environment — `mutate` requires the build field. Refusals fire at call time as well as
+  being absent from the tool list (`tests/test_tool_surface.py`, `tests/test_boundaries.py`).
   Every run now ends with `--- outcome: {...} ---` (`answered` / `stopped` / `failed` / `empty`), and
   a non-answering run appends the same record to `HARNESS_HANDOFF` so a failure is never dropped.
   The agent never renews or retries; renewal is the invoking process's decision. See

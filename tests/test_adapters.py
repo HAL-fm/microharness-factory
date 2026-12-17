@@ -79,11 +79,16 @@ class LinuxIamTest(unittest.TestCase):
             self.assertTrue(payload["uid_zero_accounts"])
 
     def test_read_only_policy_blocks_mutation(self):
-        result = tools.execute("shell", {"cmd": "rm -rf /tmp/nope"}, self.adapter, "read_only")
+        # The surface is opted in here so this test measures the policy layer, not the surface:
+        # with the default surface, "refused" would fire for the wrong reason.
+        result = tools.execute("shell", {"cmd": "rm -rf /tmp/nope"}, self.adapter, "read_only",
+                               {"shell": True})
         self.assertTrue(result.startswith("refused:"), result)
+        self.assertIn("mutating", result)
 
     def test_read_only_policy_allows_inspection(self):
-        result = tools.execute("shell", {"cmd": "printf ok"}, self.adapter, "read_only")
+        result = tools.execute("shell", {"cmd": "printf ok"}, self.adapter, "read_only",
+                               {"shell": True})
         self.assertIn("exit 0", result)
 
     def test_capability_name_is_model_safe(self):

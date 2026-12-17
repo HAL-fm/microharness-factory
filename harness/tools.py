@@ -20,11 +20,14 @@ def _short(name):
     return name.replace(".", "_")
 
 
-DEFAULT_SURFACE = {"shell": True, "read_file": True, "write_file": True}
+# Deny by default. An agent gets its declared intents and nothing else unless its build says
+# otherwise, in writing, in the repo -- because a tool nobody asked for is a capability nobody
+# reviewed. Opt in with "tools": {"shell": true} and be ready to explain why.
+DEFAULT_SURFACE = {"shell": False, "read_file": False, "write_file": False}
 
 
 def surface(allow):
-    """Which non-capability tools this agent was built with. Missing keys mean allowed."""
+    """Which non-capability tools this agent was built with. Missing keys mean denied."""
     merged = dict(DEFAULT_SURFACE)
     merged.update({k: bool(v) for k, v in (allow or {}).items() if k in DEFAULT_SURFACE})
     return merged
