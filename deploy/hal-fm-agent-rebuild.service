@@ -1,0 +1,13 @@
+[Unit]
+Description=Rebuild the HAL-fm agent runtime T0 and re-pin agents
+Documentation=file://%h/microharness-factory/docs/PURVIEW.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/microharness-factory
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/microharness-factory/deploy/rebuild.sh
+# A failed build or a scan that finds fixable highs leaves the old digest in place.
+# The receipt is what the control plane reads; nothing here decides promotion.
+TimeoutStartSec=1800

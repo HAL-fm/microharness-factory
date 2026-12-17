@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# scan artifacts: regenerate with `python3 factory/scan.py`, never commit the archive or db
+sbom/*.tar
+sbom/.cache/

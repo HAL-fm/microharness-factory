@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly rebuild of the HAL-fm agent runtime T0
+
+[Timer]
+OnCalendar=Mon 03:20
+RandomizedDelaySec=1800
+Persistent=true
+Unit=hal-fm-agent-rebuild.service
+
+[Install]
+WantedBy=timers.target
