@@ -5,10 +5,20 @@
   "llm_url": "http://192.168.1.80:11434",
   "llm_style": "openai",
   "model": "gpt-oss:20b",
-  "budget": {"steps": 6, "tool_calls": 10, "tokens": 16000, "wall_seconds": 120},
+  "budget": {
+    "steps": 6,
+    "tool_calls": 10,
+    "tokens": 16000,
+    "wall_seconds": 120
+  },
   "image": {
-    "digest": "sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a",
-    "references": [{"registry": "ghcr.io", "name": "hal-fm/python-agent"}]
+    "digest": "sha256:a67339e98a2da464b68e65d4d5cac631b232331fd42424b4c2032f34f76d4400",
+    "references": [
+      {
+        "registry": "ghcr.io",
+        "name": "hal-fm/python-agent"
+      }
+    ]
   },
   "extra_memory": 0,
   "extra_disk": 0

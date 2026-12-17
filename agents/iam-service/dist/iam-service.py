@@ -1098,10 +1098,16 @@ def run_procedure(items):
                      "\n  ".join(missing) + "\n\n--- usage: " + json.dumps(usage) + " ---")
 
     handle = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False)
+    shell = next((path for path in ("/bin/sh", "/bin/dash", "/bin/busybox")
+                  if os.path.exists(path)), None)
+    if shell is None:
+        handle.close()
+        os.unlink(handle.name)
+        return reply("refused: this image has no shell to run a procedure with")
     try:
         handle.write(script)
         handle.close()
-        done = subprocess.run(["sh", "-eu", handle.name], capture_output=True, text=True,
+        done = subprocess.run([shell, "-eu", handle.name], capture_output=True, text=True,
                               timeout=wall, env=dict(os.environ, HARNESS_PROCEDURE="1"))
         usage["elapsed_s"] = round(time.time() - started, 1)
         usage["exit_code"] = done.returncode

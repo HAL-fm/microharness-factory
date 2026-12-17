@@ -2,12 +2,19 @@
   "name": "host-inventory",
   "mode": "procedure",
   "policy": "read_only",
-  "requires": ["os-coreutils"],
+  "requires": [
+    "os-coreutils"
+  ],
   "wall_seconds": 60,
   "script_path": "procedures/host-inventory.sh",
   "image": {
-    "digest": "sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a",
-    "references": [{"registry": "ghcr.io", "name": "hal-fm/python-agent"}]
+    "digest": "sha256:a67339e98a2da464b68e65d4d5cac631b232331fd42424b4c2032f34f76d4400",
+    "references": [
+      {
+        "registry": "ghcr.io",
+        "name": "hal-fm/python-agent"
+      }
+    ]
   },
   "extra_memory": 0,
   "extra_disk": 0
