@@ -12,6 +12,15 @@
       "license": "GPL-2.0-or-later",
       "reason": "coverage is the image digest; no per-binary pin is meaningful across distro userlands"
     },
+    "cpython-standalone": {
+      "provided_by": "build",
+      "path": "python3",
+      "sha256": "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7",
+      "enabled": true,
+      "provenance": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "license": "PSF-2.0",
+      "reason": "our own interpreter: 3.13.18 clears the four fixable CPython CVEs the vendor base ships (3.13.15). Verified against GitHub's asset digest at build time; the image is the runtime record."
+    },
     "aws-cli": {
       "provided_by": "download",
       "path": "aws",

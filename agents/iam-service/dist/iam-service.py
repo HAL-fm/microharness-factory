@@ -27,6 +27,17 @@ BUNDLES = {'bundles': {'aws-cli': {'enabled': False,
                          'reason': 'not pinned: fetch the release artifact, hash it, record '
                                    'sha256 + url, then enable',
                          'sha256': None},
+             'cpython-standalone': {'enabled': True,
+                                    'license': 'PSF-2.0',
+                                    'path': 'python3',
+                                    'provenance': 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
+                                    'provided_by': 'build',
+                                    'reason': 'our own interpreter: 3.13.18 clears the four '
+                                              'fixable CPython CVEs the vendor base ships '
+                                              "(3.13.15). Verified against GitHub's asset "
+                                              'digest at build time; the image is the runtime '
+                                              'record.',
+                                    'sha256': 'ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7'},
              'gcloud-cli': {'enabled': False,
                             'license': 'Apache-2.0',
                             'path': 'gcloud',
@@ -335,6 +346,12 @@ def bundle_state(bundle_id, data=None):
     if entry.get("provided_by") == "image":
         return {"ok": True, "reason": "provided by the attested image %s" %
                                       str(entry.get("image_digest", "?"))[:19], "path": None}
+    if entry.get("provided_by") == "build":
+        # A build input, not a runtime binary: the tarball's sha256 is verified while the image
+        # is built, and the image digest is what records the result. Verifying it again inside
+        # the container would compare against an extracted tree, which is a different artifact.
+        return {"ok": True, "reason": "verified at build time (sha256 %s…)" %
+                                      str(entry.get("sha256", "?"))[:12], "path": None}
 
     binary = shutil.which(entry.get("path") or bundle_id)
     if not binary:

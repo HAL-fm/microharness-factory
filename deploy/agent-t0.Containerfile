@@ -1,12 +1,32 @@
-# HAL-fm agent runtime T0 — built on a Diverge provider, lands in its Store.
+# HAL-fm agent runtime T0 — our own CPython, built on a Diverge provider into its Store.
 #
-# Why this shape: the vendor python-agent image is Debian userland (140 MB, 97 packages,
-# apt + dpkg + pip) wrapped around a 20.8 MB static-pie binary. The binary is the whole
-# runtime; the userland is 120 MB of CVE surface we never call. This builds the same
-# runtime on scratch: the binary, the pruned stdlib, the nine shared libraries it actually
-# links, and static-musl busybox for procedures.
+# Why: the vendor python-agent image is Debian userland (140 MB, 97 packages, apt/dpkg/pip)
+# wrapped around a 20.8 MB static-pie runtime. We keep the runtime (it speaks the agent
+# protocol) and replace everything else: the interpreter is ours, from a pinned tarball whose
+# sha256 is asserted *inside* the build, and the userland is scratch + static-musl busybox.
 #
-# Measured: 19.4 MiB, 0 packages, no package manager, no perl/bash, no Debian metadata.
+# Why our own interpreter: the vendor base ships CPython 3.13.15 and the CVE gate found four
+# fixable High/Critical findings against it (fixed in 3.13.16 / 3.13.18). 3.13.18 clears them.
+# Provenance: python-build-standalone 20261215, sha256 f047c021…, PSF-2.0. The same hash is
+# recorded in bundles/manifest.json as a build input, so the gate and the build agree.
+
+FROM ghcr.io/hal-fm/python-agent AS fetcher
+RUN python3 -c "import hashlib,urllib.request as u; \
+d=u.urlopen('https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',timeout=300).read(); \
+assert hashlib.sha256(d).hexdigest()=='ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7','checksum mismatch'; \
+open('/tmp/py.tgz','wb').write(d)" \
+ && mkdir -p /py && tar -xzf /tmp/py.tgz -C /py \
+ && rm -rf /py/python/lib/python3.13/site-packages \
+           /py/python/lib/python3.13/ensurepip \
+           /py/python/lib/python3.13/idlelib \
+           /py/python/lib/python3.13/tkinter \
+           /py/python/lib/python3.13/pydoc_data \
+           /py/python/lib/python3.13/test \
+           /py/python/lib/python3.13/config-* \
+           /py/python/include /py/python/share \
+           /py/python/bin/pip3 /py/python/bin/pip3.13 /py/python/bin/pip \
+           /py/python/bin/idle3 /py/python/bin/pydoc3 \
+ && find /py/python -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 # Applet links have to be made in a stage that has a shell; scratch cannot RUN.
 FROM docker.io/library/busybox:stable-musl AS toolbox
@@ -14,21 +34,13 @@ RUN mkdir -p /applets && for a in id awk df uname wc grep sed head tail cat prin
         cut tr date hostname ls env sleep mkdir rm cp mv; do ln -sf /bin/busybox /applets/$a; done
 
 FROM ghcr.io/hal-fm/python-agent AS runtime
-RUN rm -rf /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/ensurepip \
-           /usr/local/lib/python3.13/idlelib /usr/local/lib/python3.13/tkinter \
-           /usr/local/lib/python3.13/pydoc_data /usr/local/lib/python3.13/test \
-           /usr/local/bin/pip3 /usr/local/bin/pip3.13 /usr/local/bin/pip \
-           /usr/local/bin/idle3 /usr/local/bin/pydoc3 \
- && mkdir -p /var/lib/diverge-python /workspace /root \
- && printf 'PRETTY_NAME="HAL-fm agent runtime T0 (scratch)"\nNAME="hal-fm-agent-t0"\nVERSION_ID="0"\nID=hal-fm-t0\n' > /etc/os-release
+RUN mkdir -p /var/lib/diverge-python /workspace /root \
+ && printf 'PRETTY_NAME="HAL-fm agent runtime T0 (own CPython 3.13.18)"\nNAME="hal-fm-agent-t0"\nVERSION_ID="0.2.0"\nID=hal-fm-t0\n' > /etc/os-release
 
 FROM scratch
-# the runtime, and the interpreter it shells out to
+# the protocol runtime, and our own interpreter + stdlib
 COPY --from=runtime /usr/local/bin/python-agent /usr/local/bin/python-agent
-COPY --from=runtime /usr/local/bin/python3 /usr/local/bin/python3
-COPY --from=runtime /usr/local/bin/python3.13 /usr/local/bin/python3.13
-COPY --from=runtime /usr/local/lib/libpython3.13.so.1.0 /usr/local/lib/libpython3.13.so.1.0
-COPY --from=runtime /usr/local/lib/python3.13 /usr/local/lib/python3.13
+COPY --from=fetcher /py/python /usr/local
 
 # the paths the runtime writes to, and the identity it expects
 COPY --from=runtime /var/lib/diverge-python /var/lib/diverge-python
@@ -42,12 +54,15 @@ COPY --from=runtime /etc/nsswitch.conf /etc/nsswitch.conf
 COPY --from=runtime /etc/ssl /etc/ssl
 COPY --from=runtime /etc/os-release /etc/os-release
 
-# exactly the libraries python3, urllib and busybox link against (ldd, not guesswork)
+# exactly the libraries the runtime, busybox and the interpreter link against
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libc.so.6
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libm.so.6 /usr/lib/x86_64-linux-gnu/libm.so.6
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libffi.so.8 /usr/lib/x86_64-linux-gnu/libffi.so.8
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libresolv.so.2 /usr/lib/x86_64-linux-gnu/libresolv.so.2
+COPY --from=runtime /usr/lib/x86_64-linux-gnu/libpthread.so.0 /usr/lib/x86_64-linux-gnu/libpthread.so.0
+COPY --from=runtime /usr/lib/x86_64-linux-gnu/libdl.so.2 /usr/lib/x86_64-linux-gnu/libdl.so.2
+COPY --from=runtime /usr/lib/x86_64-linux-gnu/libutil.so.1 /usr/lib/x86_64-linux-gnu/libutil.so.1
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libssl.so.3 /usr/lib/x86_64-linux-gnu/libssl.so.3
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/libcrypto.so.3 /usr/lib/x86_64-linux-gnu/libcrypto.so.3
 COPY --from=runtime /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
@@ -58,8 +73,8 @@ COPY --from=toolbox /bin/busybox /bin/busybox
 COPY --from=toolbox /applets /bin
 
 LABEL org.opencontainers.image.title="hal-fm/agent-t0" \
-      org.opencontainers.image.description="Scratch runtime for microharnesses and procedures: attested python-agent, pruned stdlib, nine shared libraries, static musl busybox. No package manager, no Debian userland." \
+      org.opencontainers.image.description="Scratch agent runtime: our own CPython 3.13.18 (pinned tarball), attested python-agent protocol runtime, static musl busybox. No package manager, no distro userland." \
       org.opencontainers.image.source="https://github.com/HAL-fm/microharness-factory" \
-      org.opencontainers.image.licenses="UNLICENSED"
+      org.opencontainers.image.licenses="PSF-2.0 AND GPL-2.0-or-later"
 
 ENTRYPOINT ["/usr/local/bin/python-agent"]

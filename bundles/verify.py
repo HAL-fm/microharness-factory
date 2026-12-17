@@ -50,6 +50,12 @@ def bundle_state(bundle_id, data=None):
     if entry.get("provided_by") == "image":
         return {"ok": True, "reason": "provided by the attested image %s" %
                                       str(entry.get("image_digest", "?"))[:19], "path": None}
+    if entry.get("provided_by") == "build":
+        # A build input, not a runtime binary: the tarball's sha256 is verified while the image
+        # is built, and the image digest is what records the result. Verifying it again inside
+        # the container would compare against an extracted tree, which is a different artifact.
+        return {"ok": True, "reason": "verified at build time (sha256 %s…)" %
+                                      str(entry.get("sha256", "?"))[:12], "path": None}
 
     binary = shutil.which(entry.get("path") or bundle_id)
     if not binary:

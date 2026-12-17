@@ -209,10 +209,15 @@ def report_findings(result):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--image", default="localhost/hal-fm/agent-t0:0.2.0")
-    parser.add_argument("--containerfile", default=None,
+    parser.add_argument("--containerfile",
                         help="build this Containerfile with podman before scanning")
+    parser.add_argument("--build", dest="containerfile", action="store_const",
+                        const="deploy/agent-t0.Containerfile",
+                        help="shorthand for --containerfile deploy/agent-t0.Containerfile")
     parser.add_argument("--outdir", default=os.path.join(ROOT, "sbom"))
     parser.add_argument("--name", default="t0", help="basename for the two reports")
+    parser.add_argument("--allow-stale", action="store_true",
+                        help="scan even if the image predates the Containerfile (not for the gate)")
     parser.add_argument("--keep-tar", action="store_true",
                         help="keep the exported image archive (52 MB) after scanning")
     parser.add_argument("--timeout", type=int, default=1800)
@@ -226,6 +231,17 @@ def main(argv):
                       capture_output=True).returncode != 0:
         raise SystemExit("no local image %s — build it first: podman build -t %s "
                          "-f deploy/agent-t0.Containerfile ." % (args.image, args.image))
+    if args.containerfile:
+        # Silent staleness is the one way this gate can lie: scan an image that predates the
+        # Containerfile and it will happily certify last week's runtime. Refuse instead.
+        created = subprocess.run(["podman", "image", "inspect", "--format", "{{.Created.Unix}}",
+                                  args.image], capture_output=True, text=True)
+        built_at = int(created.stdout.strip() or 0)
+        changed_at = int(os.path.getmtime(args.containerfile))
+        if built_at and built_at < changed_at:
+            raise SystemExit("refusing to scan a stale image: %s was built before the "
+                             "Containerfile changed (rebuild with --build, or pass "
+                             "--allow-stale if you mean it)" % args.image)
 
     started = time.time()
     ensure_scanners(args.timeout)

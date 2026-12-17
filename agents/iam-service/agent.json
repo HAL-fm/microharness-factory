@@ -12,7 +12,7 @@
     "wall_seconds": 120
   },
   "image": {
-    "digest": "sha256:a67339e98a2da464b68e65d4d5cac631b232331fd42424b4c2032f34f76d4400",
+    "digest": "sha256:2e133b290ddd1f15e560ead1b399a4e0113392db0adf5603c82d11307c2f6876",
     "references": [
       {
         "registry": "ghcr.io",
