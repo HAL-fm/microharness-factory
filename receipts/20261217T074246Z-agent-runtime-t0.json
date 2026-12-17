@@ -1,0 +1,43 @@
+{
+  "builder": {
+    "issuer": "ssh-keygen",
+    "subject": "hal-fm"
+  },
+  "content": {
+    "container": {
+      "differences": {
+        "changed": 0,
+        "only_local": 0,
+        "only_remote": 0
+      },
+      "equivalent": true,
+      "files": 1192,
+      "manifest_sha256": "009b4b4e96a68f3497b37351f91ae2a7ec0923f71c54f28674db6939e7bd972a"
+    },
+    "files": 1192,
+    "manifest_sha256": "009b4b4e96a68f3497b37351f91ae2a7ec0923f71c54f28674db6939e7bd972a"
+  },
+  "created": "2026-12-17T07:42:45Z",
+  "cross": {
+    "digest": "sha256:c8572c2a7ed64d95f38e9fcbff9fe1a912df906726b4ff02ad3522dae32e6aeb",
+    "note": "the other builder's output; content-equivalent, not digest-equal, while the builder stamps its own time"
+  },
+  "inputs": {
+    "bases": [
+      "sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a",
+      "sha256:cbf412bcf1379481c80f65208703910fe543b3a948ae74a32a10ca3789dc13ab"
+    ],
+    "containerfile": "deploy/agent-t0.Containerfile",
+    "containerfile_sha256": "fd772ffcb67332a566673e2ad03b7d3af6862db29ac4b77a23a6168b4baffdf1",
+    "toolchain": {
+      "interpreter": "Python 3.13.18"
+    }
+  },
+  "name": "agent-runtime-t0",
+  "outputs": {
+    "local_digest": "cfb446cec39e7d71e210072403facde78f96c4eed99a8c325a368f80fbddee8d",
+    "local_image": "localhost/hal-fm/t0-noflag",
+    "store_digest": "sha256:c8572c2a7ed64d95f38e9fcbff9fe1a912df906726b4ff02ad3522dae32e6aeb"
+  },
+  "schema": 1
+}

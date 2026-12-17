@@ -15,6 +15,12 @@
   a better transparency log than public Rekor for private infrastructure; and a cross-signature
   honestly means "two builds, agreed inputs" until digests can agree too.
 - `ghcr.io/hal-fm/agent-t0:0.2.1` published (own CPython, gate green), private and linked.
+- **Receipts are signed and tamper-evident.** `factory/attest.py` signs a statement over the content
+  manifest with `ssh-keygen -Y sign` (namespace `hal-fm-attest`, key 0600), writes
+  `receipts/<stamp>-<name>.json` plus `.sig` and the public key, and verifies before it reports
+  success. Flipping one field fails verification; `--recheck` recomputes the manifest so a valid
+  signature over a stale claim is caught too. OpenBao Transit replaces the key file without changing
+  the statement.
 
 ## 0.2.0 — the runtime stops shipping a userland
 

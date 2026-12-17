@@ -52,6 +52,36 @@ So the honest cross-signature today is over a **content manifest hash**, not a d
 is true across builders and testable by anyone with the image and a container. Digest equality
 arrives the day the provider can pin timestamps; the statement format does not change when it does.
 
+## Signing, implemented
+
+`factory/attest.py` builds the statement, signs it and verifies the signature before it reports
+success. Signing is OpenSSH's: `ssh-keygen -Y sign -n hal-fm-attest`, verified against an
+allowed-signers policy with principal `hal-fm`. No new dependency, and the private key is a 0600
+file at `~/.config/hal-fm/attest_ed25519` until OpenBao Transit takes over — swapping the signer is
+one function, not a redesign.
+
+```
+$ python3 factory/attest.py --image localhost/hal-fm/t0-noflag --agent equiv-probe \
+      --store-digest sha256:c8572c2a…
+receipt   receipts/20261217T074246Z-agent-runtime-t0.json
+signature receipts/20261217T074246Z-agent-runtime-t0.json.sig
+content   1192 files, manifest 009b4b4e96a68f34
+cross     container manifest 009b4b4e96a68f34, equivalent=True
+verified  yes
+```
+
+What the receipt carries: builder, `containerfile_sha256`, both base digests, the toolchain, the
+content manifest for the local image **and** for the container the daemon runs, the local output
+digest, and the cross digest with the note that it is content-equivalent rather than digest-equal.
+
+Proven to detect tampering: flipping one field in the statement makes `--verify` report
+`Signature verification failed: incorrect signature`. `--recheck` goes further and recomputes the
+manifest from the image, so a valid signature over a stale claim is caught too.
+
+What it does not prove: that the key holder built it. A signature binds the statement to a key, and
+the content hash ties that statement to an image — the chain from key to *person* is the identity
+provider's job (Keycloak), which is why the issuer and subject are fields rather than assumptions.
+
 ## Can GitHub be the identity provider?
 
 **For anything built in GitHub Actions, yes — keyless.** A workflow with `id-token: write` gets a
