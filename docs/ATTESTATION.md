@@ -27,6 +27,26 @@ no flags (`provider`, `containerfile`, `context`, `platforms`, `relay`), so it c
 `--timestamp 0` or `--format docker`. Until it can, a provider build carries a creation timestamp
 of "now" and therefore its own digest. That is an upstream ask, in the same category as non-root.
 
+## Single identity, reached
+
+The package is public and the provider can fetch it: a template naming
+`sha256:af3116af…` with `references: [{"registry": "ghcr.io", "name": "hal-fm/agent-t0"}]` runs,
+and the agent reports `python 3.13.18` from inside it. So there is now one digest in two stores
+instead of two digests in two stores — the provider pulls the published manifest rather than
+rebuilding it.
+
+Consequences:
+
+- Agents are pinned to the **published** digest with a registry reference, so `agent.json` names the
+  same bytes ghcr serves. No local rebuild is involved on the provider side.
+- For those agents the cross-signature can claim **identity**, not just equivalence.
+- Content equivalence (`factory/equiv.py`) is still the tool for the case that remains: comparing
+  two *builds*. It is no longer needed to reconcile two *identities*.
+
+What still needs the missing `delete:packages` scope: the two untagged manifests left in the
+package, one of which is the vulnerable `0.2.0`. Both tags now serve the safe image, so nothing is
+offered by tag, but the old manifest is still pullable by anyone who knows its digest.
+
 ## Content equivalence, measured
 
 Digests cannot agree across builders while the provider stamps "now" (measured: two back-to-back

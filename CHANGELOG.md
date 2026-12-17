@@ -21,6 +21,11 @@
   success. Flipping one field fails verification; `--recheck` recomputes the manifest so a valid
   signature over a stale claim is caught too. OpenBao Transit replaces the key file without changing
   the statement.
+- **Single identity reached.** `ghcr.io/hal-fm/agent-t0:0.2.1` is public, the provider fetches it by
+  digest (`references: [ghcr.io/hal-fm/agent-t0]`) and runs it — verified: an agent on the published
+  digest reports `python 3.13.18`. Both agents are pinned to the published digest, so `agent.json`
+  names the same bytes ghcr serves and the cross-signature can claim identity rather than
+  equivalence. Two untagged manifests still need `delete:packages` to remove.
 
 ## 0.2.0 — the runtime stops shipping a userland
 

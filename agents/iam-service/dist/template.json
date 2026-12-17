@@ -1,11 +1,11 @@
 {
   "type": "agent",
   "image": {
-    "digest": "sha256:2e133b290ddd1f15e560ead1b399a4e0113392db0adf5603c82d11307c2f6876",
+    "digest": "sha256:af3116af948885b261052fd9882ebef183a1e4c738e0801b4c962e0557138d22",
     "references": [
       {
         "registry": "ghcr.io",
-        "name": "hal-fm/python-agent"
+        "name": "hal-fm/agent-t0"
       }
     ]
   },
