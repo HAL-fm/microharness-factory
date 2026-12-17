@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 — bases pinned, builds reproducible, and a stated attestation shape
+
+- **Both base images are pinned by digest** in `deploy/agent-t0.Containerfile`
+  (`ghcr.io/hal-fm/python-agent@sha256:b2c67bd9…`, `docker.io/library/busybox@sha256:cbf412bc…`).
+  A moving tag could previously give two builders two different trees.
+- **Reproducibility proven, not assumed**: `factory/repro.py` builds the recipe twice with
+  `--no-cache --timestamp 0 --rewrite-timestamp` and compares id, size and all 26 layer digests —
+  identical. Given a builder that can pin timestamps, the recipe is deterministic.
+- **What still blocks cross-builder equality**: the provider's build request takes no flags, so a
+  provider build always carries a "now" timestamp. Upstream ask, same category as non-root.
+- `docs/ATTESTATION.md` answers the identity question: GitHub OIDC (keyless via Fulcio/cosign)
+  works for anything built in Actions and cannot identify a provider build; the Diverge ledger is
+  a better transparency log than public Rekor for private infrastructure; and a cross-signature
+  honestly means "two builds, agreed inputs" until digests can agree too.
+- `ghcr.io/hal-fm/agent-t0:0.2.1` published (own CPython, gate green), private and linked.
+
 ## 0.2.0 — the runtime stops shipping a userland
 
 **Runtime image (`deploy/agent-t0.Containerfile`)**

@@ -10,7 +10,7 @@
 # Provenance: python-build-standalone 20261215, sha256 f047c021…, PSF-2.0. The same hash is
 # recorded in bundles/manifest.json as a build input, so the gate and the build agree.
 
-FROM ghcr.io/hal-fm/python-agent AS fetcher
+FROM ghcr.io/hal-fm/python-agent@sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a AS fetcher
 RUN python3 -c "import hashlib,urllib.request as u; \
 d=u.urlopen('https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',timeout=300).read(); \
 assert hashlib.sha256(d).hexdigest()=='ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7','checksum mismatch'; \
@@ -29,11 +29,11 @@ open('/tmp/py.tgz','wb').write(d)" \
  && find /py/python -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 # Applet links have to be made in a stage that has a shell; scratch cannot RUN.
-FROM docker.io/library/busybox:stable-musl AS toolbox
+FROM docker.io/library/busybox@sha256:cbf412bcf1379481c80f65208703910fe543b3a948ae74a32a10ca3789dc13ab AS toolbox
 RUN mkdir -p /applets && for a in id awk df uname wc grep sed head tail cat printf sort \
         cut tr date hostname ls env sleep mkdir rm cp mv; do ln -sf /bin/busybox /applets/$a; done
 
-FROM ghcr.io/hal-fm/python-agent AS runtime
+FROM ghcr.io/hal-fm/python-agent@sha256:b2c67bd901aa18664b2a444cc4b7a7a4200e6bcbea6e2db540646ff47e808e9a AS runtime
 RUN mkdir -p /var/lib/diverge-python /workspace /root \
  && printf 'PRETTY_NAME="HAL-fm agent runtime T0 (own CPython 3.13.18)"\nNAME="hal-fm-agent-t0"\nVERSION_ID="0.2.0"\nID=hal-fm-t0\n' > /etc/os-release
 
