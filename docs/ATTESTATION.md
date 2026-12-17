@@ -27,6 +27,31 @@ no flags (`provider`, `containerfile`, `context`, `platforms`, `relay`), so it c
 `--timestamp 0` or `--format docker`. Until it can, a provider build carries a creation timestamp
 of "now" and therefore its own digest. That is an upstream ask, in the same category as non-root.
 
+## Content equivalence, measured
+
+Digests cannot agree across builders while the provider stamps "now" (measured: two back-to-back
+provider builds of identical inputs gave `c8572c2a…` and `98d7b932…`; locally, dropping the
+timestamp flags shifts the image by 53 bytes). Content is a different question, and `factory/equiv.py`
+answers it by hashing every file in both images and diffing the listings:
+
+```
+files: 1192 local, 1192 in the container, 4 runtime-injected paths ignored
+only in the local image  0
+only in the container    0
+content or mode differs  0
+
+content-equivalent: same software, different container metadata
+```
+
+The only differences between the two builds are runtime injection, not recipe:
+`/etc/hostname`, `/etc/hosts`, `/etc/resolv.conf` (mounted) and
+`/.diverge/diverge-container-proxy` (a binary the provider injects into every container for its
+network proxy — a trust dependency worth naming out loud).
+
+So the honest cross-signature today is over a **content manifest hash**, not a digest. That claim
+is true across builders and testable by anyone with the image and a container. Digest equality
+arrives the day the provider can pin timestamps; the statement format does not change when it does.
+
 ## Can GitHub be the identity provider?
 
 **For anything built in GitHub Actions, yes — keyless.** A workflow with `id-token: write` gets a
