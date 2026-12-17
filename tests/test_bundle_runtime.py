@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,12 +26,17 @@ class BundledRuntimeTest(unittest.TestCase):
             path = handle.name
         env = dict(os.environ, HARNESS_LLM_URL="http://127.0.0.1:9",
                    HARNESS_LLM_RETRIES="1", HARNESS_STEPS="1")
+        started = time.time()
         try:
             done = subprocess.run([sys.executable, path], capture_output=True, text=True,
                                   timeout=60, env=env)
         finally:
             os.unlink(path)
+        elapsed = time.time() - started
         self.assertEqual(done.returncode, 0, done.stderr[-1500:])
+        # A refused port must fail in a second, not hang: if the baked llm_url ever wins over
+        # the environment again, this test would reach for a real network and time out instead.
+        self.assertLess(elapsed, 20, "the bundle did not respect HARNESS_LLM_URL")
         self.assertNotIn("NameError", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
         # The container runs the bundle as __main__. If a module's CLI shim survived

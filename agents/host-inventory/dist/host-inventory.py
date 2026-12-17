@@ -1062,8 +1062,13 @@ def _limits(agent):
 def main(items):
     agent = _agent()
     budget = Budget(**_limits(agent))
-    model = Model(base=agent.get("llm_url") or None, model=agent.get("model") or None,
-                  style=agent.get("llm_style") or None)
+    # The environment wins over the baked definition: an operator must be able to point an
+    # already-packed agent at a different endpoint without repacking it, and a test must be
+    # able to make it unreachable without editing the agent. Getting this backwards made a
+    # hermetic test quietly reach the real model — it passed locally and timed out in CI.
+    model = Model(base=os.environ.get("HARNESS_LLM_URL") or agent.get("llm_url") or None,
+                  model=os.environ.get("HARNESS_MODEL") or agent.get("model") or None,
+                  style=os.environ.get("HARNESS_LLM_STYLE") or agent.get("llm_style") or None)
     adapter, note = select(agent.get("permutation"))
     policy = agent.get("policy") or os.environ.get("HARNESS_POLICY") or "read_only"
 
