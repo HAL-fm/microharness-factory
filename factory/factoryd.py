@@ -86,6 +86,7 @@ class Job:
         self.error = None
         self.process = None
         self.extra = {}
+        self.cancelled = False
 
     def add(self, line):
         self.lines.append(line.rstrip("\n"))
@@ -206,7 +207,10 @@ def run_job(job):
         for line in job.process.stdout:
             job.add(line)
         job.returncode = job.process.wait()
-        job.state = "done" if job.returncode == 0 else "failed"
+        if job.cancelled:
+            job.state = "cancelled"
+        else:
+            job.state = "done" if job.returncode == 0 else "failed"
         if job.kind == "deploy" and job.returncode == 0:
             job.extra["template"] = parse_template_id(job.lines)
     except Exception as error:  # the script could not start at all
@@ -225,7 +229,7 @@ def parse_template_id(lines):
                 payload = json.loads(text)
             except ValueError:
                 continue
-            for key in ("id", "template"):
+            for key in ("id", "template", "exists"):
                 value = payload.get(key)
                 if isinstance(value, str):
                     return value
@@ -398,6 +402,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not job:
                     return self.fail(404, "no job %r" % job_id)
                 if job.process and job.state == "running":
+                    job.cancelled = True
                     job.process.terminate()
                     return self.send_json({"cancelled": job.id})
                 return self.fail(409, "job %s is %s, not running" % (job.id, job.state))
