@@ -58,7 +58,7 @@ python3 factory/factoryd.py --port 8790 --verbose # and log every request
 | `GET /api/handoff` | the `HARNESS_HANDOFF` JSONL queue |
 | `GET /api/receipts` | attestation receipts on disk |
 
-The kinds are `pack`, `test`, `scan`, `publish`, `attest` and `deploy`, and each
+The kinds are `pack`, `test`, `pull`, `scan`, `publish`, `attest` and `deploy`, and each
 builds the same argv a person would type. **It is not a shell**: an unknown kind
 is refused by name, an agent name is checked against `agents/` and refused if it
 is not a plain name, and nothing lets a request choose a script of its own.
@@ -93,8 +93,18 @@ can be current twice.
 
 **Scanning needs a local image.** `scan.py` reads a local image; a published
 digest that podman does not hold fails with `no local image … build it first`.
-So scanning a remote image is a *pull*, then a scan — which is what the pull job
-is for.
+So scanning a remote image is a *pull*, then a scan — and `pull` takes a full
+reference, `ghcr.io/hal-fm/agent-t0@sha256:…`, because a bare digest is not
+something podman can resolve. After pulling, the job reads the digest back out
+of the store (`local: true, digest: sha256:…`) rather than trusting the pull's
+own report. Attest needs the image local for the same reason, so one pull makes
+scan *and* attest possible.
+
+**The store is pinned.** Jobs run with `XDG_DATA_HOME=~/.local/share` and
+`XDG_CONFIG_HOME=~/.config` unless `FACTORYD_PODMAN_DATA_HOME` says otherwise,
+because a service inherits its parent's XDG dirs — and a shell with a different
+`XDG_DATA_HOME` gives podman a different, usually empty, store where a pull
+lands somewhere no scan will look.
 
 ## Layout
 

@@ -57,7 +57,15 @@ MAX_LINES = 4000
 # How long a kind may run, and how long it may say nothing. A script that has
 # produced no line for IDLE_SECONDS is not working: it is waiting on something
 # that will not come back, and killing it beats holding a job slot forever.
-KIND_WALL = {"pack": 600, "test": 900, "scan": 1800, "publish": 1800, "attest": 900, "deploy": 600}
+KIND_WALL = {
+    "pack": 600,
+    "test": 900,
+    "scan": 1800,
+    "publish": 1800,
+    "attest": 900,
+    "deploy": 600,
+    "pull": 900,
+}
 
 
 def limit(name, default):
@@ -69,6 +77,22 @@ def limit(name, default):
 
 IDLE_SECONDS = limit("FACTORYD_IDLE_SECONDS", 300)
 GRACE_SECONDS = limit("FACTORYD_GRACE_SECONDS", 10)
+
+# Where podman keeps its images. A service inherits whatever XDG_DATA_HOME its
+# parent had, and a shell with a different one gets a different (usually empty)
+# store — so a pull would land somewhere a scan never looks. Pinned, and
+# overridable for a host that keeps images elsewhere.
+PODMAN_DATA = os.environ.get("FACTORYD_PODMAN_DATA_HOME") or os.path.expanduser("~/.local/share")
+PODMAN_CONFIG = os.environ.get("FACTORYD_PODMAN_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def podman_env():
+    return dict(
+        os.environ,
+        PYTHONUNBUFFERED="1",
+        XDG_DATA_HOME=PODMAN_DATA,
+        XDG_CONFIG_HOME=PODMAN_CONFIG,
+    )
 
 
 def state_dir():
@@ -235,6 +259,12 @@ def build_argv(kind, params):
             argv += ["--tag", tag]
         return argv
 
+    if kind == "pull":
+        # The local verification step: pull by digest, so what lands in the
+        # store is the image that was asked for, not whatever a tag points at
+        # today. The digest is read back and reported, not assumed.
+        return ["podman", "pull", validate(params, "image")]
+
     if kind == "attest":
         argv = [python, "factory/attest.py"]
         for key in ("image", "agent", "store-digest"):
@@ -247,7 +277,9 @@ def build_argv(kind, params):
         name = agent_name(params)
         return [diverge_binary(), "run", "agents", "templates", "create", deploy_payload(name)]
 
-    raise ValueError("unknown kind %r; this service runs pack, test, scan, publish, attest, deploy" % kind)
+    raise ValueError(
+        "unknown kind %r; this service runs pack, test, pull, scan, publish, attest, deploy" % kind
+    )
 
 
 def agent_name(params):
@@ -286,7 +318,7 @@ def run_job(job):
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
-            env=dict(os.environ, PYTHONUNBUFFERED="1"),
+            env=podman_env(),
         )
         assert job.process.stdout is not None
         # The reader runs in its own thread so the watchdog can tell a quiet
@@ -321,6 +353,10 @@ def run_job(job):
         if job.kind == "deploy" and not job.timed_out and not job.cancelled and job.returncode == 0:
             job.extra["template"] = parse_template_id(job.lines)
             settle_deploy(job)
+        if job.kind == "pull" and not job.timed_out and not job.cancelled:
+            # Pulling by digest is the local verification: read back what the
+            # store now holds instead of trusting the pull's own report.
+            job.extra.update(inspect_image(job.params.get("image") or ""))
         if job.timed_out:
             job.state = "timed_out"
         elif job.cancelled:
@@ -348,6 +384,25 @@ def tag_template(template_id, tags, verb="tag"):
         return out.stdout.strip() or out.stderr.strip() or ("exit %d" % out.returncode)
     except Exception as error:
         return "%s: %s" % (type(error).__name__, error)
+
+
+def inspect_image(reference):
+    """What the local store holds for a reference: its digest, or why it does not."""
+    try:
+        out = subprocess.run(
+            ["podman", "image", "inspect", "--format", "{{.Digest}} {{.Id}}", reference],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=podman_env(),
+        )
+        text = out.stdout.strip()
+        if out.returncode == 0 and text:
+            digest, _, ident = text.partition(" ")
+            return {"local": True, "digest": digest, "id": ident[:19]}
+        return {"local": False, "said": (out.stderr or "").strip().splitlines()[-1:] or ["not in the store"]}
+    except Exception as error:
+        return {"local": False, "said": ["%s: %s" % (type(error).__name__, error)]}
 
 
 def settle_deploy(job):
