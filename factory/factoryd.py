@@ -54,6 +54,75 @@ PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 
 MAX_LINES = 4000
 
+# How long a kind may run, and how long it may say nothing. A script that has
+# produced no line for IDLE_SECONDS is not working: it is waiting on something
+# that will not come back, and killing it beats holding a job slot forever.
+KIND_WALL = {"pack": 600, "test": 900, "scan": 1800, "publish": 1800, "attest": 900, "deploy": 600}
+
+
+def limit(name, default):
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+IDLE_SECONDS = limit("FACTORYD_IDLE_SECONDS", 300)
+GRACE_SECONDS = limit("FACTORYD_GRACE_SECONDS", 10)
+
+
+def state_dir():
+    path = os.path.expanduser(os.environ.get("MICROHARNESS_STATE", "~/.local/state/microharness"))
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def pointers_path():
+    """Where each agent's last template is remembered.
+
+    A template's id is a hash of its image and arguments, so a changed bundle
+    already deploys as a new template. What a pointer adds is the other half:
+    which one came before, so the old one can be marked superseded.
+    """
+    return os.path.join(state_dir(), "templates.jsonl")
+
+
+def read_pointers():
+    path = pointers_path()
+    latest = {}
+    if os.path.exists(path):
+        with open(path) as handle:
+            for line in handle:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                latest[entry.get("agent")] = entry
+    return latest
+
+
+def write_pointer(entry):
+    with open(pointers_path(), "a") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def git_info():
+    """The branch this service is bound to: the session the workbench shows."""
+    def run(*args):
+        try:
+            out = subprocess.run(["git", "-C", ROOT] + list(args), capture_output=True, text=True, timeout=10)
+            return out.stdout.strip() if out.returncode == 0 else None
+        except Exception:
+            return None
+    dirty = run("status", "--porcelain")
+    return {
+        "repo": os.path.basename(ROOT),
+        "root": ROOT,
+        "branch": run("rev-parse", "--abbrev-ref", "HEAD"),
+        "head": run("rev-parse", "--short", "HEAD"),
+        "dirty": None if dirty is None else len([l for l in dirty.splitlines() if l.strip()]),
+    }
+
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 
@@ -87,6 +156,8 @@ class Job:
         self.process = None
         self.extra = {}
         self.cancelled = False
+        self.timed_out = None
+        self.last_output_at = None
 
     def add(self, line):
         self.lines.append(line.rstrip("\n"))
@@ -104,6 +175,7 @@ class Job:
             "ended": self.ended,
             "lines": len(self.lines),
             "error": self.error,
+            "timed_out": self.timed_out,
             "result": self.extra,
         }
 
@@ -149,6 +221,11 @@ def build_argv(kind, params):
         image = validate(params, "image", required=False)
         if image:
             argv += ["--image", image]
+        name = validate(params, "name", required=False)
+        if name:
+            # `--name` is the basename of the two reports, so a scan of one
+            # agent's image does not overwrite the runtime's SBOM.
+            argv += ["--name", name]
         return argv
 
     if kind == "publish":
@@ -193,6 +270,14 @@ def deploy_payload(name):
 def run_job(job):
     job.state = "running"
     job.started = time.time()
+    job.last_output_at = time.time()
+    wall = limit("FACTORYD_WALL_SECONDS", KIND_WALL.get(job.kind, 900))
+
+    def pump(stream):
+        for line in stream:
+            job.add(line)
+            job.last_output_at = time.time()
+
     try:
         job.process = subprocess.Popen(
             job.argv,
@@ -204,20 +289,96 @@ def run_job(job):
             env=dict(os.environ, PYTHONUNBUFFERED="1"),
         )
         assert job.process.stdout is not None
-        for line in job.process.stdout:
-            job.add(line)
+        # The reader runs in its own thread so the watchdog can tell a quiet
+        # script from a busy one: reading in this thread would block it.
+        reader = threading.Thread(target=pump, args=(job.process.stdout,), daemon=True)
+        reader.start()
+        while job.process.poll() is None:
+            now = time.time()
+            if now - job.started > wall:
+                job.timed_out = "wall"
+                break
+            if now - (job.last_output_at or job.started) > IDLE_SECONDS:
+                job.timed_out = "idle"
+                break
+            time.sleep(0.5)
+        if job.timed_out:
+            job.process.terminate()
+            try:
+                job.process.wait(timeout=GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                job.process.kill()
+                job.process.wait()
+            reader.join(timeout=5)
+            job.add(
+                "--- stopped: %s limit (%ds wall, %ds idle) ---"
+                % (job.timed_out, wall, IDLE_SECONDS)
+            )
         job.returncode = job.process.wait()
-        if job.cancelled:
+        # A deploy's bookkeeping — which template, what it retires — happens
+        # before the state is set, so "done" never describes a job whose result
+        # is still being written.
+        if job.kind == "deploy" and not job.timed_out and not job.cancelled and job.returncode == 0:
+            job.extra["template"] = parse_template_id(job.lines)
+            settle_deploy(job)
+        if job.timed_out:
+            job.state = "timed_out"
+        elif job.cancelled:
             job.state = "cancelled"
         else:
             job.state = "done" if job.returncode == 0 else "failed"
-        if job.kind == "deploy" and job.returncode == 0:
-            job.extra["template"] = parse_template_id(job.lines)
     except Exception as error:  # the script could not start at all
         job.state = "failed"
         job.error = "%s: %s" % (type(error).__name__, error)
     finally:
         job.ended = time.time()
+
+
+def tag_template(template_id, tags, verb="tag"):
+    """Put tags on a template, or take them off, and say what was answered."""
+    body = json.dumps({"id": template_id, "tags": tags}, separators=(",", ":"))
+    try:
+        out = subprocess.run(
+            [diverge_binary(), "run", "agents", "templates", verb, body],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return out.stdout.strip() or out.stderr.strip() or ("exit %d" % out.returncode)
+    except Exception as error:
+        return "%s: %s" % (type(error).__name__, error)
+
+
+def settle_deploy(job):
+    """Remember the template this agent landed on, and retire the one before.
+
+    A pointer is a record of where an agent's forge landed, not a copy of it:
+    the template id, the branch it was made on, and which one it replaces.
+    """
+    agent = job.params.get("name")
+    template = job.extra.get("template")
+    if not agent or not template:
+        return
+    previous = read_pointers().get(agent)
+    before = previous.get("template") if previous else None
+    entry = {
+        "at": int(time.time()),
+        "agent": agent,
+        "template": template,
+        "branch": git_info().get("branch"),
+        "supersedes": before if before != template else None,
+    }
+    write_pointer(entry)
+    job.extra["pointer"] = entry
+    # A template can come back: deploy the bundle you had last week and its id
+    # is the same id. So the current one is cleared of the mark as well as the
+    # previous one taking it, or the estate ends up with two "superseded".
+    job.extra["current"] = tag_template(template, ["superseded"], "untag")
+    if entry["supersedes"]:
+        said = tag_template(entry["supersedes"], ["superseded"])
+        job.extra["retired"] = {"template": entry["supersedes"], "said": said}
+        job.add("retired %s… as superseded by %s…" % (entry["supersedes"][:12], template[:12]))
 
 
 def parse_template_id(lines):
@@ -229,7 +390,7 @@ def parse_template_id(lines):
                 payload = json.loads(text)
             except ValueError:
                 continue
-            for key in ("id", "template", "exists"):
+            for key in ("id", "created", "template", "exists"):
                 value = payload.get(key)
                 if isinstance(value, str):
                     return value
@@ -361,10 +522,14 @@ class Handler(BaseHTTPRequestHandler):
                         "service": "factoryd",
                         "version": VERSION,
                         "root": ROOT,
+                        "session": git_info(),
                         "jobs": len(JOBS),
                         "handoff": handoff_path(),
+                        "pointers": read_pointers(),
                     }
                 )
+            if path == "/api/pointers":
+                return self.send_json({"pointers": read_pointers()})
             if path == "/api/agents":
                 return self.send_json({"agents": agents_listing()})
             if path == "/api/jobs":
@@ -394,8 +559,22 @@ class Handler(BaseHTTPRequestHandler):
                 params = body.get("params") or {}
                 if not isinstance(params, dict):
                     return self.fail(400, "params must be an object")
+                # A job runs in this repository, on this branch. A caller that
+                # believes it is somewhere else is describing a different tree,
+                # so the job is refused rather than run against the wrong work.
+                session = git_info()
+                for key in ("branch", "head", "repo"):
+                    wanted = body.get(key)
+                    if wanted and session.get(key) and wanted != session[key]:
+                        return self.fail(
+                            409,
+                            "this service is on %s %s (%s), not %s %s"
+                            % (session.get("repo"), session.get("branch"), session.get("head"), wanted, key),
+                        )
                 job = start(kind, params)
-                return self.send_json({"id": job.id, "kind": job.kind, "argv": job.argv}, 202)
+                return self.send_json(
+                    {"id": job.id, "kind": job.kind, "argv": job.argv, "session": session}, 202
+                )
             if path.startswith("/api/jobs/") and path.endswith("/cancel"):
                 job_id = path.split("/")[3]
                 job = JOBS.get(job_id)

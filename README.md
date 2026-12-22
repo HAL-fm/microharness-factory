@@ -48,7 +48,8 @@ python3 factory/factoryd.py --port 8790 --verbose # and log every request
 
 | endpoint | what it does |
 | --- | --- |
-| `GET /api/health` | version, repository root, job count, queue path |
+| `GET /api/health` | version, repository root, the session, job count, queue path, and each agent's last template |
+| `GET /api/pointers` | where each agent's forge last landed, and what it replaced |
 | `GET /api/agents` | each agent: kind, permutation, policy, bundle digest, packed, template |
 | `GET /api/jobs` | every job, newest first, without its lines |
 | `POST /api/jobs` | `{"kind": "pack", "params": {"name": "iam-service"}}` → `{"id": "…"}` |
@@ -68,6 +69,32 @@ deploy is the same request a person would paste.
 
 It runs loopback-only because it executes the factory's scripts; if it ever
 leaves `127.0.0.1`, it needs a token and an operator, not just a firewall rule.
+
+**The session.** A job runs in one repository, on one branch. `/api/health`
+reports that session — repo, branch, head, and how many files differ — and a
+submission that names a different `branch`, `head` or `repo` is refused with
+`409`, so a job never lands on a tree the caller is not looking at.
+
+**The watchdog.** Each kind has a wall limit (`pack` 600s, `test` 900s, `scan`
+and `publish` 1800s, `attest` 900s, `deploy` 600s) and every job has an idle
+limit: a script that has printed nothing for 300s is not working. A job stopped
+either way reports `timed_out` with `wall` or `idle`, and its last line says so.
+`FACTORYD_WALL_SECONDS`, `FACTORYD_IDLE_SECONDS` and `FACTORYD_GRACE_SECONDS`
+override them, which is how the limits are tested without waiting.
+
+**The pointers.** A template's id is a hash of its image and arguments, so a
+changed bundle already deploys as a new template — an unchanged one answers
+`{"exists": id}` and a new one `{"created": id}`. What the forge could not say
+was *which template came before*, so `deploy` records a pointer in
+`~/.local/state/microharness/templates.jsonl` (`agent`, `template`, `branch`,
+`supersedes`) and tags the previous template `superseded`. Deploying an old
+bundle again clears that tag from the template that returns, because a template
+can be current twice.
+
+**Scanning needs a local image.** `scan.py` reads a local image; a published
+digest that podman does not hold fails with `no local image … build it first`.
+So scanning a remote image is a *pull*, then a scan — which is what the pull job
+is for.
 
 ## Layout
 
