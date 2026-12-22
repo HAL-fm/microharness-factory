@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — the factory gets a service
+
+- **`factory/factoryd.py`**: a loopback service over the factory's own scripts.
+  Each action is a job — accepted at once with an id, run in a thread, output kept as
+  lines — because a build takes minutes and a UI cannot wait on it. Kinds are `pack`,
+  `test`, `scan`, `publish`, `attest`, `deploy`; an unknown kind or an agent name that is
+  not a plain name in `agents/` is refused by name. Endpoints in the README.
+- **`deploy/factoryd.service`**: a user unit for it, loopback only.
+- The console's `mesh://factory` surface now carries the Workbench: per-agent Pack and
+  Deploy, the suite, scan and publish as jobs, a job list with live output, the
+  `HARNESS_HANDOFF` queue and the receipts.
+
 ## 0.2.1 — bases pinned, builds reproducible, and a stated attestation shape
 
 - **Both base images are pinned by digest** in `deploy/agent-t0.Containerfile`

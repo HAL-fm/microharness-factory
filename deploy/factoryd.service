@@ -1,0 +1,18 @@
+[Unit]
+Description=Microharness factory service (loopback)
+Documentation=https://github.com/HAL-fm/microharness-factory
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/microharness-factory
+ExecStart=/usr/bin/python3 factory/factoryd.py --port 8790
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+
+# The service runs the factory's own scripts, so it listens on loopback only.
+# Nothing decides that but the binary's default host; this unit does not widen it.
+
+[Install]
+WantedBy=default.target

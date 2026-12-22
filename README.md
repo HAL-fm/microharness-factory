@@ -34,6 +34,41 @@ that. It is:
   `bundles/manifest.json` with a sha256. No pin, no capability: `verify.py` refuses to
   enable the adapter rather than run an unpinned tool.
 
+## The service: factoryd
+
+`factory/factoryd.py` is a loopback service over those same scripts, so a UI can
+forge an agent without blocking on a build. Each action becomes a *job*: the
+request is accepted at once with an id, the script runs in a thread, and its
+output is kept as lines the caller reads back.
+
+```bash
+python3 factory/factoryd.py --port 8790          # 127.0.0.1 only
+python3 factory/factoryd.py --port 8790 --verbose # and log every request
+```
+
+| endpoint | what it does |
+| --- | --- |
+| `GET /api/health` | version, repository root, job count, queue path |
+| `GET /api/agents` | each agent: kind, permutation, policy, bundle digest, packed, template |
+| `GET /api/jobs` | every job, newest first, without its lines |
+| `POST /api/jobs` | `{"kind": "pack", "params": {"name": "iam-service"}}` → `{"id": "…"}` |
+| `GET /api/jobs/<id>` | state, exit code, argv, and the last lines |
+| `POST /api/jobs/<id>/cancel` | terminate the script |
+| `GET /api/handoff` | the `HARNESS_HANDOFF` JSONL queue |
+| `GET /api/receipts` | attestation receipts on disk |
+
+The kinds are `pack`, `test`, `scan`, `publish`, `attest` and `deploy`, and each
+builds the same argv a person would type. **It is not a shell**: an unknown kind
+is refused by name, an agent name is checked against `agents/` and refused if it
+is not a plain name, and nothing lets a request choose a script of its own.
+
+`deploy` reads `agents/<name>/dist/template.json`, drops the `type` member the
+CLI does not take, and runs `diverge run agents templates create` with it, so a
+deploy is the same request a person would paste.
+
+It runs loopback-only because it executes the factory's scripts; if it ever
+leaves `127.0.0.1`, it needs a token and an operator, not just a firewall rule.
+
 ## Layout
 
 ```
