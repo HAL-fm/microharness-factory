@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODULES = [
     "harness/protocol.py",
     "harness/budget.py",
+    "harness/decode.py",
     "harness/llm.py",
     "bundles/verify.py",
     "adapters/base.py",

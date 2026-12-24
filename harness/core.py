@@ -5,6 +5,7 @@ import os
 
 from adapters.registry import select
 from harness.budget import Budget
+from harness.decode import cut_repetition
 from harness.llm import Model
 from harness.protocol import normalize, reply
 from harness.tools import build, execute
@@ -100,6 +101,7 @@ def main(items):
 
     answer = ""
     error = ""
+    seen = {}
     while budget.take_step():
         try:
             message, usage = model.chat(messages, build(adapter, policy, allow))
@@ -110,7 +112,7 @@ def main(items):
         messages.append(message)
         calls = message.get("tool_calls") or []
         if not calls:
-            answer = (message.get("content") or "").strip()
+            answer = cut_repetition((message.get("content") or "").strip())
             break
         if budget.exhausted:
             answer = ""
@@ -118,10 +120,27 @@ def main(items):
         for call in calls:
             if not budget.take_tool_call():
                 break
+            # A small model that repeats a call it has already made is not gathering information;
+            # it has lost the thread. Re-running the same call spends the budget to learn what the
+            # conversation already says, so the second one is answered with a steering message and
+            # the third ends the run with a reason instead of a timeout.
+            signature = json.dumps([call.get("name"), call.get("arguments")],
+                                   sort_keys=True, default=str)
+            seen[signature] = seen.get(signature, 0) + 1
+            if seen[signature] >= 3:
+                error = ("the same tool call was repeated %d times without new information: %s"
+                         % (seen[signature], call.get("name")))
+                break
+            if seen[signature] == 2:
+                messages.append({"role": "user", "content": (
+                    "You already called %s with exactly these arguments, and the result is above. "
+                    "Do not call it again: use what it returned, call something different, or "
+                    "answer the question." % call.get("name"))})
+                continue
             result = execute(call["name"], call["arguments"], adapter, policy, allow)
             messages.append({"role": "tool", "tool_call_id": call["id"],
-                             "content": result[:6000]})
-        if budget.exhausted:
+                             "content": cut_repetition(result)[:6000]})
+        if error or budget.exhausted:
             break
 
     if error:

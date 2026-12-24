@@ -11,6 +11,8 @@ import time
 import urllib.error
 import urllib.request
 
+from harness.decode import repair_arguments
+
 DEFAULT_BASE = os.environ.get("HARNESS_LLM_URL", "http://192.168.1.80:11434")
 DEFAULT_MODEL = os.environ.get("HARNESS_MODEL", "gpt-oss:20b")
 DEFAULT_STYLE = os.environ.get("HARNESS_LLM_STYLE", "openai")  # openai | anthropic
@@ -122,10 +124,7 @@ class Model(object):
         calls = []
         for raw in message.get("tool_calls") or []:
             function = raw.get("function") or {}
-            try:
-                arguments = json.loads(function.get("arguments") or "{}")
-            except ValueError:
-                arguments = {"_raw": function.get("arguments")}
+            arguments, _repair = repair_arguments(function.get("arguments"))
             calls.append({"id": raw.get("id") or "call_0", "name": function.get("name"),
                           "arguments": arguments})
         usage = payload.get("usage") or {}
